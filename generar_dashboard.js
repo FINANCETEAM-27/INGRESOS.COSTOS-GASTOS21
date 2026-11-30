@@ -246,10 +246,10 @@ async function main() {
             const stat = fs.statSync(full);
             return { name: f, path: full, size: stat.size, mtime: stat.mtimeMs };
           })
-          .filter(f => f.size > 50000)
+          .filter(f => f.size > 3500000)
           .sort((a, b) => b.mtime - a.mtime)
       : [];
-    if (!validFiles.length) throw new Error('No hay archivos .xlsx válidos (>50KB) en reportes/');
+    if (!validFiles.length) throw new Error('No hay archivos .xlsx válidos (>3.5MB) en reportes/');
     excelPath = validFiles[0].path;
   }
   const templatePath = path.join(__dirname, 'plantilla_dashboard.html');
@@ -258,6 +258,9 @@ async function main() {
   console.log('1. Procesando archivo Excel:', excelPath);
   const P = parseAux(excelPath);
   console.log(`- Movimientos procesados: ${P.recs.length} (Año ${P.year})`);
+  if (P.recs.length < 5000) {
+    throw new Error(`CRÍTICO: El archivo ${excelPath} solo contiene ${P.recs.length} movimientos de ingresos/costos/gastos (se requieren más de 5.000 para el consolidado anual). Se cancela la actualización de index.html para proteger la integridad del histórico.`);
+  }
   if (P.last) {
     const mStr = String(Math.floor(P.last / 100)).padStart(2, '0');
     const dStr = String(P.last % 100).padStart(2, '0');
