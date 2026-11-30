@@ -307,6 +307,50 @@ async function ejecutarLoginInteractivo() {
       }
 
       console.log('URL actual en Estrategia 1:', page.url());
+
+      // Inspeccionar y forzar filtros de periodo completo (enero a diciembre) en reports-excel/1979
+      const filterReportLog = await page.evaluate(() => {
+        const currentYear = new Date().getFullYear();
+        const inputs = Array.from(document.querySelectorAll('input'));
+        const selects = Array.from(document.querySelectorAll('select'));
+        const actions = [];
+
+        // Revisar selects (ej. año, periodo)
+        for (const sel of selects) {
+          actions.push(`Select [${sel.name || sel.id}]: actual=${sel.value}`);
+          for (const opt of sel.options) {
+            if (opt.text.includes(String(currentYear)) || /año|ano|acumulado|todos/i.test(opt.text)) {
+              if (sel.value !== opt.value) {
+                sel.value = opt.value;
+                sel.dispatchEvent(new Event('change', { bubbles: true }));
+                actions.push(`Modificado select [${sel.name || sel.id}] a ${opt.text}`);
+              }
+              break;
+            }
+          }
+        }
+
+        // Revisar inputs de fecha
+        const dateInputs = inputs.filter(inp => /^\d{2}\/\d{2}\/\d{4}$/.test((inp.value || '').trim()) || (inp.placeholder || '').toLowerCase().includes('dd/mm'));
+        if (dateInputs.length >= 1) {
+          actions.push(`Fecha inicial detectada: ${dateInputs[0].value}`);
+          dateInputs[0].value = `01/01/${currentYear}`;
+          dateInputs[0].dispatchEvent(new Event('input', { bubbles: true }));
+          dateInputs[0].dispatchEvent(new Event('change', { bubbles: true }));
+          actions.push(`Fecha inicial fijada a: 01/01/${currentYear}`);
+        }
+        if (dateInputs.length >= 2) {
+          actions.push(`Fecha final detectada: ${dateInputs[1].value}`);
+          dateInputs[1].value = `31/12/${currentYear}`;
+          dateInputs[1].dispatchEvent(new Event('input', { bubbles: true }));
+          dateInputs[1].dispatchEvent(new Event('change', { bubbles: true }));
+          actions.push(`Fecha final fijada a: 31/12/${currentYear}`);
+        }
+        return actions;
+      });
+      console.log('Ajuste de filtros en reports-excel/1979:', JSON.stringify(filterReportLog, null, 2));
+      await page.waitForTimeout(2000);
+
       const genBtn = page.locator('button:has-text("Generar reporte"), a:has-text("Generar reporte")').first();
       if (await genBtn.count() > 0 && await genBtn.isVisible()) {
         console.log('✓ Botón "Generar reporte" encontrado. Solicitando generación en Excel...');
@@ -324,7 +368,7 @@ async function ejecutarLoginInteractivo() {
         for (let i = 0; i < 45; i++) {
           if (downloadedFilePath && fs.existsSync(downloadedFilePath)) {
             const sz = fs.statSync(downloadedFilePath).size;
-            if (sz > 50000) {
+            if (sz > 3500000) {
               nuevoArchivoDescargado = downloadedFilePath;
               console.log(`✓ ¡Reporte completo descargado con éxito! (${sz} bytes): ${nuevoArchivoDescargado}`);
               break;
@@ -335,7 +379,7 @@ async function ejecutarLoginInteractivo() {
           if (newF) {
             const fullP = path.join(outputDir, newF);
             const sz = fs.statSync(fullP).size;
-            if (sz > 50000) {
+            if (sz > 3500000) {
               nuevoArchivoDescargado = fullP;
               console.log(`✓ ¡Reporte completo capturado en carpeta! (${sz} bytes): ${nuevoArchivoDescargado}`);
               break;
