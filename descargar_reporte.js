@@ -315,17 +315,18 @@ async function ejecutarLoginInteractivo() {
         const selects = Array.from(document.querySelectorAll('select'));
         const actions = [];
 
-        // Revisar selects (ej. año, periodo)
+        // Revisar selects: solo tocar el selector de año si no está en el año en curso
         for (const sel of selects) {
           actions.push(`Select [${sel.name || sel.id}]: actual=${sel.value}`);
-          for (const opt of sel.options) {
-            if (opt.text.includes(String(currentYear)) || /año|ano|acumulado|todos/i.test(opt.text)) {
-              if (sel.value !== opt.value) {
+          const isYearSelect = Array.from(sel.options).some(o => /^(202[0-9])$/.test(o.text.trim()));
+          if (isYearSelect && sel.value !== String(currentYear)) {
+            for (const opt of sel.options) {
+              if (opt.text.trim() === String(currentYear)) {
                 sel.value = opt.value;
                 sel.dispatchEvent(new Event('change', { bubbles: true }));
-                actions.push(`Modificado select [${sel.name || sel.id}] a ${opt.text}`);
+                actions.push(`Modificado año [${sel.name || sel.id}] a ${opt.text}`);
+                break;
               }
-              break;
             }
           }
         }
@@ -469,7 +470,8 @@ async function ejecutarLoginInteractivo() {
       execSync(`node generar_dashboard.js "${nuevoArchivoDescargado}"`, { stdio: 'inherit' });
       console.log('✓ Dashboard index.html actualizado con éxito.');
     } catch (genErr) {
-      console.error('Advertencia al generar dashboard:', genErr.message || genErr);
+      console.error('❌ Error al procesar Excel y generar dashboard:', genErr.message || genErr);
+      throw genErr;
     }
 
     console.log('\n======================================================');
