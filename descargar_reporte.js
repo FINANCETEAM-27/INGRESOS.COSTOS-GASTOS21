@@ -66,6 +66,73 @@ function configurarInterceptores(page) {
   });
 }
 
+// Cierra ventanas emergentes / notificaciones de Siigo que bloquean los clics
+// (p. ej. avisos de "problemas en la plataforma" dentro de #layout-notifications-parcel).
+// No acepta contratos ni términos legales: si detecta uno, lo informa y sigue.
+async function cerrarVentanasEmergentes(page, etapa = '') {
+  if (!page) return;
+  try {
+    for (let intento = 0; intento < 3; intento++) {
+      const info = await page.evaluate(() => {
+        const visible = el => {
+          const r = el.getBoundingClientRect();
+          const s = getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+        };
+        const selectores = '#layout-notifications-parcel [role="dialog"], #layout-notifications-parcel .MuiModal-root, [role="dialog"], [role="alertdialog"], .MuiDialog-root, .modal.show, .swal2-container';
+        const contenedores = Array.from(document.querySelectorAll(selectores)).filter(visible);
+        const textoBoton = /^(aceptar|entendido|ok|okay|cerrar|continuar|de acuerdo|listo|omitir|ahora no|m[aá]s tarde|recordar m[aá]s tarde|no volver a mostrar|x|×|✕)$/i;
+        const esContrato = /aceptar condiciones|tratamiento de datos|aceptaci[oó]n contrato/i;
+        const acciones = [];
+        let contrato = false;
+        for (const c of contenedores) {
+          const texto = (c.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 250);
+          if (esContrato.test(texto)) { contrato = true; acciones.push('CONTRATO detectado (no se acepta automáticamente): ' + texto); continue; }
+          const botones = Array.from(c.querySelectorAll('button, [role="button"], a')).filter(visible);
+          let pulsado = false;
+          for (const b of botones) {
+            const t = (b.innerText || '').trim();
+            const aria = (b.getAttribute('aria-label') || b.title || '').trim();
+            if (textoBoton.test(t) || /close|cerrar/i.test(aria)) {
+              b.click();
+              acciones.push(`Clic en "${t || aria}" de la ventana: ${texto}`);
+              pulsado = true;
+              break;
+            }
+          }
+          if (!pulsado && texto) acciones.push('Ventana sin botón reconocible: ' + texto);
+        }
+        const backdrop = Array.from(document.querySelectorAll('.MuiBackdrop-root, .modal-backdrop')).some(visible);
+        return { acciones, contrato, backdrop, hay: contenedores.length };
+      });
+      for (const a of info.acciones) console.log(`[VENTANA EMERGENTE${etapa ? ' - ' + etapa : ''}] ${a}`);
+      if (info.contrato) {
+        console.log('⚠️ Siigo pide aceptar un contrato/condiciones. Debe aceptarlo una persona entrando a Siigo con el usuario del bot.');
+        return;
+      }
+      if (!info.hay && !info.backdrop) return;
+      await page.keyboard.press('Escape').catch(() => {});
+      await page.waitForTimeout(1500);
+    }
+    // Si todavía queda un fondo bloqueando, se oculta para que no intercepte los clics
+    const ocultos = await page.evaluate(() => {
+      let n = 0;
+      document.querySelectorAll('#layout-notifications-parcel .MuiModal-root, #layout-notifications-parcel .MuiBackdrop-root, #layout-notifications-parcel [role="dialog"], .MuiBackdrop-root, .modal-backdrop').forEach(el => {
+        const t = (el.innerText || '');
+        if (/aceptar condiciones|tratamiento de datos/i.test(t)) return;
+        el.style.setProperty('display', 'none', 'important');
+        el.style.setProperty('pointer-events', 'none', 'important');
+        n++;
+      });
+      document.body.style.overflow = '';
+      return n;
+    });
+    if (ocultos) console.log(`[VENTANA EMERGENTE${etapa ? ' - ' + etapa : ''}] Se ocultaron ${ocultos} capa(s) que bloqueaban la pantalla.`);
+  } catch (e) {
+    console.log('Aviso al cerrar ventanas emergentes:', e.message);
+  }
+}
+
 async function ejecutarLoginAutomatico(page, user, pass) {
   console.log('Abriendo pantalla de inicio de sesión de Siigo...');
   await page.goto('https://siigonube.siigo.com/#/login', { waitUntil: 'domcontentloaded', timeout: 60000 });
@@ -284,6 +351,7 @@ async function ejecutarLoginInteractivo() {
     // 3. Navegar al reporte y descargar datos actualizados
     console.log('3. Accediendo al sistema de reportes de Siigo...');
     await page.waitForTimeout(4000);
+    await cerrarVentanasEmergentes(page, 'después del login');
 
     const currentOrigin = new URL(page.url()).origin;
     const outputDir = path.join(__dirname, 'reportes');
@@ -307,6 +375,7 @@ async function ejecutarLoginInteractivo() {
       }
 
       console.log('URL actual en Estrategia 1:', page.url());
+      await cerrarVentanasEmergentes(page, 'Estrategia 1');
 
       // Inspeccionar y forzar filtros de periodo completo (enero a diciembre) en reports-excel/1979
       const filterReportLog = await page.evaluate(() => {
@@ -353,6 +422,7 @@ async function ejecutarLoginInteractivo() {
       await page.waitForTimeout(2000);
 
       const genBtn = page.locator('button:has-text("Generar reporte"), a:has-text("Generar reporte")').first();
+      await cerrarVentanasEmergentes(page, 'antes de Generar reporte');
       if (await genBtn.count() > 0 && await genBtn.isVisible()) {
         console.log('✓ Botón "Generar reporte" encontrado. Solicitando generación en Excel...');
         await genBtn.click();
@@ -386,6 +456,7 @@ async function ejecutarLoginInteractivo() {
               break;
             }
           }
+          if (i % 5 === 4) await cerrarVentanasEmergentes(page, 'esperando descarga');
           await page.waitForTimeout(2000);
         }
       } else {
@@ -401,6 +472,7 @@ async function ejecutarLoginInteractivo() {
       const interactiveUrl = `${currentOrigin}/#/reports/2000/5516?TabID=1754&pTabID=1754&rReport=1`;
       await page.goto(interactiveUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await page.waitForTimeout(8000);
+      await cerrarVentanasEmergentes(page, 'Estrategia 2');
 
       const currentYear = new Date().getFullYear();
       console.log(`Configurando filtros de fecha (desde 01/01/${currentYear} hasta hoy)...`);
@@ -418,6 +490,7 @@ async function ejecutarLoginInteractivo() {
       await page.waitForTimeout(2000);
 
       // 2. Pulsar botón Buscar del reporte
+      await cerrarVentanasEmergentes(page, 'antes de Buscar');
       const searchBtn = page.locator('button:has-text("Buscar")').first();
       if (await searchBtn.count() > 0 && await searchBtn.isVisible()) {
         console.log('Pulsando botón Buscar del reporte...');
@@ -427,10 +500,17 @@ async function ejecutarLoginInteractivo() {
       }
 
       // 3. Pulsar botón de exportación Excel de la barra
+      await cerrarVentanasEmergentes(page, 'antes de exportar');
       console.log('Pulsando botón de exportación Excel...');
       const excelBtn = page.locator('.dx-datagrid-export-button, [class*="export-button"], [title*="excel" i], [aria-label*="excel" i]').first();
       if (await excelBtn.count() > 0) {
-        await excelBtn.click();
+        try {
+          await excelBtn.click({ timeout: 10000 });
+        } catch (errClick) {
+          console.log('Clic bloqueado, cerrando ventanas y reintentando:', errClick.message.split('\n')[0]);
+          await cerrarVentanasEmergentes(page, 'reintento exportar');
+          await excelBtn.click({ force: true });
+        }
         await page.waitForTimeout(2000);
         const exportAll = page.locator('text="Exportar todos los datos", text="Export all data"').first();
         if (await exportAll.count() > 0 && await exportAll.isVisible()) {
