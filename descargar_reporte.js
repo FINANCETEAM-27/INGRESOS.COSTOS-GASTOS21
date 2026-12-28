@@ -72,6 +72,32 @@ function configurarInterceptores(page) {
 async function cerrarVentanasEmergentes(page, etapa = '') {
   if (!page) return;
   try {
+    // Banners de Userpilot (avisos de Siigo en la parte superior): intentar cerrarlos y, si no, ocultarlos
+    try {
+      for (const frame of page.frames()) {
+        const fe = await frame.frameElement().catch(() => null);
+        if (!fe) continue;
+        const idf = (await fe.getAttribute('id').catch(() => '')) || '';
+        const clsf = (await fe.getAttribute('class').catch(() => '')) || '';
+        if (!/userpilot/i.test(idf + ' ' + clsf)) continue;
+        const texto = ((await frame.evaluate(() => document.body ? document.body.innerText : '').catch(() => '')) || '').replace(/\s+/g, ' ').trim().slice(0, 250);
+        if (texto) console.log(`[VENTANA EMERGENTE${etapa ? ' - ' + etapa : ''}] Banner de Siigo: ${texto}`);
+        const cerrar = frame.locator('[aria-label*="close" i], [aria-label*="cerrar" i], .userpilot-close, [class*="close" i], button:has-text("Entendido"), button:has-text("Aceptar"), button:has-text("Cerrar")').first();
+        if (await cerrar.count().catch(() => 0)) {
+          await cerrar.click({ timeout: 3000 }).then(() => console.log('Banner de Siigo cerrado.')).catch(() => {});
+        }
+      }
+    } catch (_) {}
+    const banners = await page.evaluate(() => {
+      let n = 0;
+      document.querySelectorAll('iframe.userpilot-banner, #userpilotIframeContainer, [id^="userpilot"], [class*="userpilot"]').forEach(el => {
+        el.style.setProperty('display', 'none', 'important');
+        el.style.setProperty('pointer-events', 'none', 'important');
+        n++;
+      });
+      return n;
+    }).catch(() => 0);
+    if (banners) console.log(`[VENTANA EMERGENTE${etapa ? ' - ' + etapa : ''}] Se ocultaron ${banners} banner(s) de Siigo.`);
     for (let intento = 0; intento < 3; intento++) {
       const info = await page.evaluate(() => {
         const visible = el => {
@@ -425,7 +451,13 @@ async function ejecutarLoginInteractivo() {
       await cerrarVentanasEmergentes(page, 'antes de Generar reporte');
       if (await genBtn.count() > 0 && await genBtn.isVisible()) {
         console.log('✓ Botón "Generar reporte" encontrado. Solicitando generación en Excel...');
-        await genBtn.click();
+        try {
+          await genBtn.click({ timeout: 10000 });
+        } catch (errGen) {
+          console.log('Clic en Generar reporte bloqueado, cerrando ventanas y reintentando:', errGen.message.split('\n')[0]);
+          await cerrarVentanasEmergentes(page, 'reintento Generar reporte');
+          await genBtn.click({ force: true });
+        }
         await page.waitForTimeout(3000);
 
         // Si aparece menú de formato (Excel / txt)
