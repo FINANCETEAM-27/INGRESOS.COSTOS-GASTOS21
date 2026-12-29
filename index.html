@@ -42,6 +42,7 @@ async function enter(){
   let html;
   try{html=await open_(pw.value.trim())}
   catch(e){err.textContent=(e&&e.name==='OperationError')?'Contraseña incorrecta.':'No se pudo abrir ('+(e&&e.name||'error')+'). Abre el archivo directamente en Chrome o Edge.';btn.disabled=false;btn.textContent='Ingresar';pw.value='';pw.focus();return}
+  try{sessionStorage.setItem('informe_pw',pw.value.trim())}catch(_){}
   document.open();document.write(html);document.close();
 }
 document.getElementById('go').addEventListener('click',enter);
