@@ -6,6 +6,11 @@ on:
     - cron: '0 4 * * *'
   workflow_dispatch: # Permite ejecutarlo manualmente desde GitHub cuando se desee
 
+# Evita dos ejecuciones a la vez (botón "Actualizar ahora" + horario nocturno)
+concurrency:
+  group: descarga-siigo
+  cancel-in-progress: false
+
 jobs:
   descargar:
     runs-on: ubuntu-latest
