@@ -131,6 +131,8 @@ tr.acc td:first-child{padding-left:42px}
       <span id="badgeCorte" style="background:var(--chip);color:var(--ink);padding:2px 8px;border-radius:12px;font-size:11.5px;font-weight:600;border:1px solid var(--line)">
         🕒 Última actualización: <span id="lblActualizado">Calculando…</span> | Corte: <span id="lblCorte">Mes actual</span>
       </span>
+      <button id="btnActualizar" type="button" title="Descargar ya los movimientos de Siigo y actualizar el informe" style="background:var(--res);color:#fff;border:0;padding:3px 10px;border-radius:12px;font-size:11.5px;font-weight:600;cursor:pointer">🔄 Actualizar ahora</button>
+      <span id="lblActualizarEstado" style="font-size:11.5px;color:var(--mut)"></span>
     </div>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1165,6 +1167,54 @@ document.addEventListener('click',e=>{const b=e.target.closest('button[data-x]')
 }
 /*__EMB_DATA_PLACEHOLDER__*/
 __start(__EMB);
+
+/* ---------- Botón "Actualizar ahora": ejecuta el bot de GitHub Actions vía el puente seguro ---------- */
+(function(){
+  const API='https://siigo-report-pulse.lovable.app/api/public';
+  const KEY='informe_upd';
+  const $b=()=>document.getElementById('btnActualizar'),$e=()=>document.getElementById('lblActualizarEstado');
+  const TXT={iniciando:'Iniciando el bot…',en_cola:'En cola en GitHub…',en_curso:'Descargando de Siigo… (2–3 min)',exito:'Listo. Publicando el informe nuevo…',error:'El bot falló. Revisa GitHub Actions.',cancelada:'La ejecución fue cancelada.'};
+  function setUI(txt,busy,color){const b=$b(),e=$e();if(!b)return;b.disabled=!!busy;b.style.opacity=busy?'.6':'1';b.style.cursor=busy?'wait':'pointer';b.textContent=busy?'⏳ Actualizando…':'🔄 Actualizar ahora';if(e){e.textContent=txt||'';e.style.color=color||''}}
+  function pass(){let p='';try{p=sessionStorage.getItem('informe_pw')||''}catch(_){}
+    if(!p){p=(prompt('Escribe la contraseña del informe para actualizar:')||'').trim();if(p){try{sessionStorage.setItem('informe_pw',p)}catch(_){}}}
+    return p}
+  let timer=null;
+  async function poll(desde){
+    clearTimeout(timer);
+    try{
+      const r=await fetch(API+'/estado'+(desde?'?desde='+encodeURIComponent(desde):''),{cache:'no-store'});
+      const j=await r.json();
+      if(!j.ok){setUI('No se pudo consultar el estado.',false,'#d6403f');return}
+      if(j.en_curso||j.estado==='iniciando'){setUI(TXT[j.estado]||'Actualizando…',true);timer=setTimeout(()=>poll(desde),8000);return}
+      try{sessionStorage.removeItem(KEY)}catch(_){}
+      if(j.estado==='exito'){
+        setUI(TXT.exito,true,'#1a8a4a');
+        // GitHub Pages tarda ~1 min en publicar; recarga y vuelve a pedir la contraseña
+        setTimeout(()=>{location.replace(location.pathname+'?v='+Date.now())},70000);
+        return}
+      setUI(TXT[j.estado]||('Estado: '+j.estado),false,'#d6403f');
+    }catch(err){setUI('Sin conexión con el puente. Reintentando…',true);timer=setTimeout(()=>poll(desde),10000)}
+  }
+  async function run(){
+    const p=pass();if(!p)return;
+    setUI(TXT.iniciando,true);
+    try{
+      const r=await fetch(API+'/actualizar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:p})});
+      const j=await r.json().catch(()=>({}));
+      if(r.status===202){try{sessionStorage.setItem(KEY,j.solicitada_en||'')}catch(_){}poll(j.solicitada_en);return}
+      if(r.status===409){setUI('Ya hay una actualización en curso…',true);poll();return}
+      if(r.status===401){try{sessionStorage.removeItem('informe_pw')}catch(_){}setUI('Contraseña incorrecta.',false,'#d6403f');return}
+      setUI('No se pudo iniciar ('+(j.error||r.status)+').',false,'#d6403f');
+    }catch(err){setUI('No se pudo conectar con el puente.',false,'#d6403f')}
+  }
+  function init(){const b=$b();if(!b){return setTimeout(init,500)}
+    if(b.dataset.ok)return;b.dataset.ok=1;b.onclick=run;
+    let pend=null;try{pend=sessionStorage.getItem(KEY)}catch(_){}
+    if(pend!==null)poll(pend||undefined);else fetch(API+'/estado',{cache:'no-store'}).then(r=>r.json()).then(j=>{if(j&&j.en_curso){setUI(TXT[j.estado]||'Actualizando…',true);poll()}}).catch(()=>{});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();
+
 </script>
 </body>
 </html>
