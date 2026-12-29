@@ -129,7 +129,7 @@ tr.acc td:first-child{padding-left:42px}
     <div class="sub" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <span>NIT 900914237-6 · <span id="per"></span> · <span id="nrows"></span> movimientos</span>
       <span id="badgeCorte" style="background:var(--chip);color:var(--ink);padding:2px 8px;border-radius:12px;font-size:11.5px;font-weight:600;border:1px solid var(--line)">
-        🕒 Última actualización: <span id="lblActualizado">Calculando…</span> | Corte: <span id="lblCorte">A mes vencido</span>
+        🕒 Última actualización: <span id="lblActualizado">Calculando…</span> | Corte: <span id="lblCorte">Mes actual</span>
       </span>
     </div>
   </div>
@@ -484,7 +484,7 @@ function initFilters(){
     $('lblActualizado').textContent=D.audit.updatedAt;
   }
   if($('lblCorte')){
-    $('lblCorte').textContent=D.audit && D.audit.corteMesVencido ? `A mes vencido (${D.audit.corteMesVencido})` : 'A mes vencido';
+    $('lblCorte').textContent=D.audit && D.audit.corteActual ? D.audit.corteActual : (D.audit && D.audit.corteMesVencido ? D.audit.corteMesVencido : 'Mes actual');
   }
 
   if(D.dets.length===1)$('movT').classList.add('nodet');
