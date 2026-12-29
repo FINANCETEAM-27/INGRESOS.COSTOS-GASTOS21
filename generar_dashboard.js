@@ -211,12 +211,19 @@ function buildCube(P, catObj) {
         year: 'numeric', month: '2-digit', day: '2-digit',
         hour: '2-digit', minute: '2-digit', hour12: true
       }),
-      corteMesVencido: (() => {
-        const d = new Date();
+      // Corte al mes actual (hora Colombia): el reporte se descarga a diario con fecha actual o un día de retraso
+      corteActual: (() => {
         const mNames = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-        const mIdx = d.getMonth() === 0 ? 11 : d.getMonth() - 1;
-        const yr = d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear();
-        return `${mNames[mIdx]} ${yr}`;
+        const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
+        const yr = Number(parts.find(p => p.type === 'year').value);
+        const mo = Number(parts.find(p => p.type === 'month').value);
+        let txt = `${mNames[mo - 1]} ${yr}`;
+        if (P.last) {
+          const dd = String(P.last % 100).padStart(2, '0');
+          const mm = String(Math.floor(P.last / 100)).padStart(2, '0');
+          txt += ` · movimientos al ${dd}/${mm}/${P.year}`;
+        }
+        return txt;
       })()
     }
   };
